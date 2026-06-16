@@ -1,0 +1,78 @@
+@import "tailwindcss";
+
+:root {
+  --background: #07080a; /* Premium dark background */
+  --foreground: #f8fafc; /* Crisp light text */
+  --brand-gold: #e5a900; /* A&K brand yellow-gold */
+  --brand-gold-hover: #c99300;
+}
+
+body {
+  background-color: var(--background);
+  color: var(--foreground);
+  font-family: 'Inter', system-ui, -apple-system, sans-serif;
+  overflow-x: hidden;
+}
+
+/* Custom scrollbar */
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+::-webkit-scrollbar-track {
+  background: #08090d;
+}
+
+::-webkit-scrollbar-thumb {
+  background: #1e293b;
+  border-radius: 9999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: #e5a900;
+}
+
+/* Premium Dashboard Card styling - styled borders inspired by A&K Care */
+.dashboard-card {
+  background-color: rgba(13, 16, 23, 0.65);
+  backdrop-filter: blur(12px);
+  border: 1px solid rgba(229, 169, 0, 0.12);
+  border-radius: 1.5rem;
+  transition: all 0.3s ease;
+}
+
+.dashboard-card:hover {
+  border-color: rgba(229, 169, 0, 0.3);
+}
+
+@keyframes pulse-gold-border {
+  0%, 100% {
+    border-color: rgba(229, 169, 0, 0.25);
+    background-color: rgba(229, 169, 0, 0.02);
+  }
+  50% {
+    border-color: rgba(229, 169, 0, 0.7);
+    background-color: rgba(229, 169, 0, 0.08);
+  }
+}
+
+.animate-pulse-gold {
+  animation: pulse-gold-border 2s infinite ease-in-out;
+}
+
+@keyframes pulse-red-border {
+  0%, 100% {
+    border-color: rgba(239, 68, 68, 0.4);
+    background-color: rgba(239, 68, 68, 0.02);
+  }
+  50% {
+    border-color: rgba(239, 68, 68, 0.8);
+    background-color: rgba(239, 68, 68, 0.08);
+  }
+}
+
+.animate-pulse-red {
+  animation: pulse-red-border 2s infinite ease-in-out;
+}
+

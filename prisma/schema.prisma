@@ -1,0 +1,55 @@
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+// 1. Quản lý thông tin xe
+model Vehicle {
+  id              String   @id @default(uuid())
+  licensePlate    String   @unique // Biển số xe
+  modelName       String           // Tên dòng xe (Ví dụ: Honda City)
+  currentTotalKm  Float    @default(0) // Số ODO hiện tại
+  status          String   @default("NORMAL") // NORMAL, WARNING, CRITICAL
+
+  telemetries     Telemetry[]
+  maintenances    Maintenance[]
+}
+
+// 2. Lưu lịch sử dữ liệu cảm biến từ bộ giả lập gửi về
+model Telemetry {
+  id             String   @id @default(uuid())
+  vehicleId      String
+  timestamp      DateTime @default(now())
+  speed          Float    // Vận tốc (km/h)
+  engineTemp     Float    // Nhiệt độ động cơ (°C)
+  batteryVoltage Float    // Điện áp bình (V)
+  isAbnormal     Boolean  @default(false)
+
+  vehicle        Vehicle  @relation(fields: [vehicleId], references: [id])
+}
+
+// 3. Quản lý các hạng mục bảo dưỡng
+model Maintenance {
+  id              String   @id @default(uuid())
+  vehicleId       String
+  itemType        String   // Thay nhớt, Thay lọc gió, Kiểm tra phanh...
+  lastServiceKm   Float    // Số km ở lần bảo dưỡng cuối
+  intervalKm      Float    // Chu kỳ bảo dưỡng (Ví dụ: 5000 km)
+  status          String   @default("PENDING") // PENDING, UPCOMING, OVERDUE
+
+  vehicle         Vehicle  @relation(fields: [vehicleId], references: [id])
+}
+
+// 4. Quản lý tài khoản người dùng
+model User {
+  id        String   @id @default(uuid())
+  name      String
+  email     String   @unique
+  password  String              // bcrypt hash
+  role      String   @default("USER") // USER hoặc ADMIN
+  createdAt DateTime @default(now())
+}
