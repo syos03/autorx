@@ -51,5 +51,8 @@ model User {
   email     String   @unique
   password  String              // bcrypt hash
   role      String   @default("USER") // USER hoặc ADMIN
+  phone     String?             // Số điện thoại di động
+  address   String?             // Địa chỉ
+  note      String?             // Ghi chú
   createdAt DateTime @default(now())
 }

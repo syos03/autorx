@@ -80,6 +80,24 @@ export default function HeaderNav() {
         >
           Trang Chủ
         </Link>
+        <Link
+          href="/about"
+          className={`px-3 md:px-4 py-2 rounded-lg text-xs md:text-sm font-bold uppercase tracking-wider transition-all duration-250 ${isActive('/about')}`}
+        >
+          Về Chúng Tôi
+        </Link>
+        <Link
+          href="/consultation"
+          className={`px-3 md:px-4 py-2 rounded-lg text-xs md:text-sm font-bold uppercase tracking-wider transition-all duration-250 ${isActive('/consultation')}`}
+        >
+          Tư Vấn AI
+        </Link>
+        <Link
+          href="/news"
+          className={`px-3 md:px-4 py-2 rounded-lg text-xs md:text-sm font-bold uppercase tracking-wider transition-all duration-250 ${isActive('/news')}`}
+        >
+          Tin Tức
+        </Link>
         {user && (
           <>
             <Link
@@ -131,10 +149,17 @@ export default function HeaderNav() {
             {/* Dropdown */}
             {showDropdown && (
               <div className="absolute right-0 mt-2 w-56 bg-[#0d1017] border border-slate-900 rounded-xl shadow-2xl overflow-hidden z-50">
-                <div className="px-4 py-3 border-b border-slate-900">
-                  <p className="text-xs font-bold text-slate-300">{user.name}</p>
-                  <p className="text-[10px] text-slate-600 mt-0.5">{user.email}</p>
-                </div>
+                <Link
+                  href="/profile"
+                  onClick={() => setShowDropdown(false)}
+                  className="block px-4 py-3 border-b border-slate-900 hover:bg-slate-900/40 transition-colors group cursor-pointer"
+                >
+                  <div className="flex justify-between items-center">
+                    <p className="text-xs font-extrabold text-slate-200 group-hover:text-[#e5a900] transition-colors">{user.name}</p>
+                    <span className="text-[8px] font-black uppercase text-[#e5a900] tracking-wider opacity-0 group-hover:opacity-100 transition-opacity">Xem hồ sơ →</span>
+                  </div>
+                  <p className="text-[10px] text-slate-500 group-hover:text-slate-400 mt-0.5 transition-colors">{user.email}</p>
+                </Link>
                 <button
                   onClick={handleLogout}
                   className="w-full text-left px-4 py-3 text-xs text-rose-400 hover:bg-rose-950/20 font-bold transition-colors flex items-center space-x-2 cursor-pointer"

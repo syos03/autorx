@@ -2,6 +2,7 @@ import type { Metadata } from 'next';
 import { Outfit, Inter } from 'next/font/google';
 import './globals.css';
 import HeaderNav from '@/components/HeaderNav';
+import FloatingContact from '@/components/FloatingContact';
 
 const outfit = Outfit({
   subsets: ['latin'],
@@ -73,6 +74,7 @@ export default function RootLayout({
           </div>
         </footer>
 
+        <FloatingContact />
       </body>
     </html>
   );
