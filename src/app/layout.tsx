@@ -30,15 +30,6 @@ export default function RootLayout({
     <html lang="vi" className={`${outfit.variable} ${inter.variable}`}>
       <body className="antialiased min-h-screen bg-[#07080a] text-slate-100 flex flex-col font-sans">
         
-        {/* Top Info Bar */}
-        <div className="w-full bg-[#030405] border-b border-slate-900/60 py-2 px-4 md:px-8 text-xs font-semibold text-slate-400 select-none">
-          <div className="max-w-7xl mx-auto flex justify-end items-center">
-            <div className="flex items-center space-x-2 text-[10px] uppercase tracking-widest text-slate-500 font-bold">
-              <span className="text-[#e5a900] animate-pulse">★</span>
-              <span>TRUNG TÂM BẢO DƯỠNG & CHĂM SÓC XE CHUYÊN NGHIỆP</span>
-            </div>
-          </div>
-        </div>
 
         {/* Premium Dashboard Header */}
         <header className="sticky top-0 z-50 w-full px-4 py-3 md:px-8 bg-[#090b0e]/90 border-b border-slate-900 backdrop-blur-md transition-all duration-300">
