@@ -1,26 +1,44 @@
 import { NextResponse } from 'next/server';
-import { prisma } from '@/lib/prisma';
+import { dynamo, TABLES } from '@/lib/dynamodb';
+import {
+  GetCommand, PutCommand, QueryCommand, ScanCommand, UpdateCommand,
+} from '@aws-sdk/lib-dynamodb';
+import { v4 as uuidv4 } from 'uuid';
 
-// Helper to get or seed a default vehicle if none exists
+const DEFAULT_VEHICLE_ID = 'default-vehicle-001';
+
 async function getOrCreateDefaultVehicle() {
-  let vehicle = await prisma.vehicle.findFirst();
-  if (!vehicle) {
-    vehicle = await prisma.vehicle.create({
-      data: {
-        licensePlate: '30A-123.45',
-        modelName: 'Honda City',
-        currentTotalKm: 0,
-        status: 'NORMAL',
-        maintenances: {
-          create: [
-            { itemType: 'Thay nhớt động cơ', lastServiceKm: 0, intervalKm: 5000, status: 'PENDING' },
-            { itemType: 'Thay lọc gió điều hòa', lastServiceKm: 0, intervalKm: 10000, status: 'PENDING' },
-            { itemType: 'Kiểm tra phanh xe', lastServiceKm: 0, intervalKm: 8000, status: 'PENDING' },
-          ],
-        },
-      },
-    });
+  // Try to get existing default vehicle
+  const res = await dynamo.send(new GetCommand({
+    TableName: TABLES.VEHICLE,
+    Key: { id: DEFAULT_VEHICLE_ID },
+  }));
+
+  if (res.Item) return res.Item;
+
+  // Create default vehicle
+  const vehicle = {
+    id: DEFAULT_VEHICLE_ID,
+    licensePlate: '30A-123.45',
+    modelName: 'Honda City',
+    currentTotalKm: 0,
+    status: 'NORMAL',
+  };
+  await dynamo.send(new PutCommand({ TableName: TABLES.VEHICLE, Item: vehicle }));
+
+  // Create default maintenance schedules
+  const maintenanceItems = [
+    { itemType: 'Thay nhớt động cơ', intervalKm: 5000 },
+    { itemType: 'Thay lọc gió điều hòa', intervalKm: 10000 },
+    { itemType: 'Kiểm tra phanh xe', intervalKm: 8000 },
+  ];
+  for (const m of maintenanceItems) {
+    await dynamo.send(new PutCommand({
+      TableName: TABLES.MAINTENANCE,
+      Item: { vehicleId: DEFAULT_VEHICLE_ID, ...m, lastServiceKm: 0, status: 'PENDING' },
+    }));
   }
+
   return vehicle;
 }
 
@@ -28,19 +46,18 @@ export async function GET() {
   try {
     const vehicle = await getOrCreateDefaultVehicle();
 
-    // Fetch the 20 most recent telemetry records, sorted chronologically (ascending) for chart drawing
-    const telemetries = await prisma.telemetry.findMany({
-      where: { vehicleId: vehicle.id },
-      orderBy: { timestamp: 'desc' },
-      take: 20,
-    });
+    // Query 20 most recent telemetry records (ScanIndexForward: false = descending)
+    const res = await dynamo.send(new QueryCommand({
+      TableName: TABLES.TELEMETRY,
+      KeyConditionExpression: 'vehicleId = :vid',
+      ExpressionAttributeValues: { ':vid': vehicle.id },
+      ScanIndexForward: false,
+      Limit: 20,
+    }));
 
-    // Reverse to chronological order
-    telemetries.reverse();
-
+    const telemetries = (res.Items || []).reverse(); // ascending for chart
     return NextResponse.json({ vehicle, telemetries });
   } catch (error: unknown) {
-    console.error('Error fetching telemetry:', error);
     const message = error instanceof Error ? error.message : String(error);
     return NextResponse.json({ error: message }, { status: 500 });
   }
@@ -53,23 +70,30 @@ export async function POST(request: Request) {
 
     const vehicle = await getOrCreateDefaultVehicle();
     const vehicleId = vehicle.id;
+    const newTotalKm = (vehicle.currentTotalKm || 0) + (incrementKm || 0);
 
-    // Calculate new accumulated ODO Km
-    const newTotalKm = vehicle.currentTotalKm + (incrementKm || 0);
-
-    // Save telemetry log to Database
-    await prisma.telemetry.create({
-      data: {
+    // Save telemetry record
+    await dynamo.send(new PutCommand({
+      TableName: TABLES.TELEMETRY,
+      Item: {
         vehicleId,
+        timestamp: new Date().toISOString(),
+        id: uuidv4(),
         speed: Number(speed),
         engineTemp: Number(engineTemp),
         batteryVoltage: Number(batteryVoltage),
         isAbnormal: engineTemp > 105 || batteryVoltage < 11.5,
       },
-    });
+    }));
 
-    // Evaluate maintenance milestones
-    const schedules = await prisma.maintenance.findMany({ where: { vehicleId } });
+    // Evaluate maintenance status
+    const mainRes = await dynamo.send(new QueryCommand({
+      TableName: TABLES.MAINTENANCE,
+      KeyConditionExpression: 'vehicleId = :vid',
+      ExpressionAttributeValues: { ':vid': vehicleId },
+    }));
+    const schedules = mainRes.Items || [];
+
     let hasOverdue = false;
     let hasUpcoming = false;
 
@@ -78,24 +102,21 @@ export async function POST(request: Request) {
       const kmRemaining = schedule.intervalKm - kmDrivenSinceLast;
 
       let newSchedStatus = 'PENDING';
-      if (kmRemaining <= 0) {
-        newSchedStatus = 'OVERDUE';
-        hasOverdue = true;
-      } else if (kmRemaining <= 500) {
-        newSchedStatus = 'UPCOMING';
-        hasUpcoming = true;
-      }
+      if (kmRemaining <= 0) { newSchedStatus = 'OVERDUE'; hasOverdue = true; }
+      else if (kmRemaining <= 500) { newSchedStatus = 'UPCOMING'; hasUpcoming = true; }
 
-      // Optimization: Only update if the status has actually changed
       if (schedule.status !== newSchedStatus) {
-        await prisma.maintenance.update({
-          where: { id: schedule.id },
-          data: { status: newSchedStatus },
-        });
+        await dynamo.send(new UpdateCommand({
+          TableName: TABLES.MAINTENANCE,
+          Key: { vehicleId, itemType: schedule.itemType },
+          UpdateExpression: 'SET #s = :s',
+          ExpressionAttributeNames: { '#s': 'status' },
+          ExpressionAttributeValues: { ':s': newSchedStatus },
+        }));
       }
     }
 
-    // Diagnostics Algorithm for overall vehicle status
+    // Compute vehicle status
     let vehicleStatus = 'NORMAL';
     if (engineTemp > 105 || batteryVoltage < 11.5) {
       vehicleStatus = 'CRITICAL';
@@ -103,15 +124,17 @@ export async function POST(request: Request) {
       vehicleStatus = 'WARNING';
     }
 
-    // Update vehicle metrics and status
-    const updatedVehicle = await prisma.vehicle.update({
-      where: { id: vehicleId },
-      data: { currentTotalKm: newTotalKm, status: vehicleStatus },
-    });
+    await dynamo.send(new UpdateCommand({
+      TableName: TABLES.VEHICLE,
+      Key: { id: vehicleId },
+      UpdateExpression: 'SET currentTotalKm = :km, #s = :status',
+      ExpressionAttributeNames: { '#s': 'status' },
+      ExpressionAttributeValues: { ':km': newTotalKm, ':status': vehicleStatus },
+    }));
 
+    const updatedVehicle = { ...vehicle, currentTotalKm: newTotalKm, status: vehicleStatus };
     return NextResponse.json({ success: true, vehicle: updatedVehicle });
   } catch (error: unknown) {
-    console.error('Error recording telemetry:', error);
     const message = error instanceof Error ? error.message : String(error);
     return NextResponse.json({ error: message }, { status: 500 });
   }

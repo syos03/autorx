@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
-import { prisma } from '@/lib/prisma';
+import { dynamo, TABLES } from '@/lib/dynamodb';
+import { GetCommand, UpdateCommand, DeleteCommand, QueryCommand, BatchWriteCommand } from '@aws-sdk/lib-dynamodb';
 
-// PUT — Update a specific vehicle
 export async function PUT(
   request: Request,
   { params }: { params: Promise<{ id: string }> }
@@ -11,43 +11,49 @@ export async function PUT(
     const body = await request.json();
     const { licensePlate, modelName, currentTotalKm, status } = body;
 
-    const vehicle = await prisma.vehicle.findUnique({ where: { id } });
-    if (!vehicle) {
-      return NextResponse.json({ error: 'Không tìm thấy xe' }, { status: 404 });
-    }
+    const res = await dynamo.send(new GetCommand({ TableName: TABLES.VEHICLE, Key: { id } }));
+    if (!res.Item) return NextResponse.json({ error: 'Không tìm thấy xe' }, { status: 404 });
 
-    // Check duplicate license plate (excluding current vehicle)
+    const vehicle = res.Item;
+
+    // Check duplicate license plate
     if (licensePlate && licensePlate !== vehicle.licensePlate) {
-      const existing = await prisma.vehicle.findUnique({
-        where: { licensePlate },
-      });
-      if (existing) {
-        return NextResponse.json(
-          { error: 'Biển số xe đã tồn tại trong hệ thống' },
-          { status: 409 }
-        );
+      const existing = await dynamo.send(new QueryCommand({
+        TableName: TABLES.VEHICLE,
+        IndexName: 'licensePlate-index',
+        KeyConditionExpression: 'licensePlate = :lp',
+        ExpressionAttributeValues: { ':lp': licensePlate },
+      }));
+      if ((existing.Items?.length || 0) > 0) {
+        return NextResponse.json({ error: 'Biển số xe đã tồn tại trong hệ thống' }, { status: 409 });
       }
     }
 
-    const updated = await prisma.vehicle.update({
-      where: { id },
-      data: {
-        ...(licensePlate && { licensePlate }),
-        ...(modelName && { modelName }),
-        ...(currentTotalKm !== undefined && { currentTotalKm: Number(currentTotalKm) }),
-        ...(status && { status }),
-      },
-    });
+    const updates: string[] = [];
+    const names: Record<string, string> = {};
+    const values: Record<string, unknown> = {};
 
+    if (licensePlate) { updates.push('licensePlate = :lp'); values[':lp'] = licensePlate; }
+    if (modelName) { updates.push('modelName = :mn'); values[':mn'] = modelName; }
+    if (currentTotalKm !== undefined) { updates.push('currentTotalKm = :km'); values[':km'] = Number(currentTotalKm); }
+    if (status) { updates.push('#s = :st'); names['#s'] = 'status'; values[':st'] = status; }
+
+    await dynamo.send(new UpdateCommand({
+      TableName: TABLES.VEHICLE,
+      Key: { id },
+      UpdateExpression: `SET ${updates.join(', ')}`,
+      ExpressionAttributeNames: Object.keys(names).length ? names : undefined,
+      ExpressionAttributeValues: values,
+    }));
+
+    const updated = { ...vehicle, ...Object.fromEntries(Object.entries({ licensePlate, modelName, currentTotalKm, status }).filter(([, v]) => v !== undefined)) };
     return NextResponse.json({ success: true, vehicle: updated });
   } catch (error: unknown) {
-    console.error('Admin vehicle PUT error:', error);
     const message = error instanceof Error ? error.message : String(error);
     return NextResponse.json({ error: message }, { status: 500 });
   }
 }
 
-// DELETE — Delete a vehicle and all related data
 export async function DELETE(
   _request: Request,
   { params }: { params: Promise<{ id: string }> }
@@ -55,19 +61,53 @@ export async function DELETE(
   try {
     const { id } = await params;
 
-    const vehicle = await prisma.vehicle.findUnique({ where: { id } });
-    if (!vehicle) {
-      return NextResponse.json({ error: 'Không tìm thấy xe' }, { status: 404 });
+    const res = await dynamo.send(new GetCommand({ TableName: TABLES.VEHICLE, Key: { id } }));
+    if (!res.Item) return NextResponse.json({ error: 'Không tìm thấy xe' }, { status: 404 });
+
+    // Delete all telemetry records for this vehicle
+    const telRes = await dynamo.send(new QueryCommand({
+      TableName: TABLES.TELEMETRY,
+      KeyConditionExpression: 'vehicleId = :vid',
+      ExpressionAttributeValues: { ':vid': id },
+      ProjectionExpression: 'vehicleId, #ts',
+      ExpressionAttributeNames: { '#ts': 'timestamp' },
+    }));
+    const telItems = telRes.Items || [];
+    if (telItems.length > 0) {
+      // BatchWrite in chunks of 25
+      for (let i = 0; i < telItems.length; i += 25) {
+        await dynamo.send(new BatchWriteCommand({
+          RequestItems: {
+            [TABLES.TELEMETRY]: telItems.slice(i, i + 25).map(item => ({
+              DeleteRequest: { Key: { vehicleId: item.vehicleId, timestamp: item.timestamp } },
+            })),
+          },
+        }));
+      }
     }
 
-    // Delete related records first (SQLite doesn't support CASCADE by default)
-    await prisma.telemetry.deleteMany({ where: { vehicleId: id } });
-    await prisma.maintenance.deleteMany({ where: { vehicleId: id } });
-    await prisma.vehicle.delete({ where: { id } });
+    // Delete all maintenance records
+    const mainRes = await dynamo.send(new QueryCommand({
+      TableName: TABLES.MAINTENANCE,
+      KeyConditionExpression: 'vehicleId = :vid',
+      ExpressionAttributeValues: { ':vid': id },
+    }));
+    const mainItems = mainRes.Items || [];
+    if (mainItems.length > 0) {
+      for (let i = 0; i < mainItems.length; i += 25) {
+        await dynamo.send(new BatchWriteCommand({
+          RequestItems: {
+            [TABLES.MAINTENANCE]: mainItems.slice(i, i + 25).map(item => ({
+              DeleteRequest: { Key: { vehicleId: item.vehicleId, itemType: item.itemType } },
+            })),
+          },
+        }));
+      }
+    }
 
+    await dynamo.send(new DeleteCommand({ TableName: TABLES.VEHICLE, Key: { id } }));
     return NextResponse.json({ success: true });
   } catch (error: unknown) {
-    console.error('Admin vehicle DELETE error:', error);
     const message = error instanceof Error ? error.message : String(error);
     return NextResponse.json({ error: message }, { status: 500 });
   }

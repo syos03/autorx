@@ -6,20 +6,31 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "lint": "eslint"
+    "lint": "eslint",
+    "dynamo:setup": "node scripts/setup-dynamo-tables.mjs",
+    "dynamo:seed": "node scripts/seed-admin.mjs",
+    "lambda:deploy": "node --env-file=.env scripts/deploy-lambda.mjs"
   },
   "dependencies": {
+    "@aws-sdk/client-dynamodb": "^3.1081.0",
+    "@aws-sdk/lib-dynamodb": "^3.1081.0",
+    "@aws-sdk/util-dynamodb": "^3.996.5",
     "@google/genai": "^2.8.0",
-    "@prisma/client": "^6.19.3",
+    "aws-iot-device-sdk-v2": "^1.27.0",
     "bcryptjs": "^3.0.3",
     "jose": "^6.2.3",
     "lucide-react": "^1.17.0",
     "next": "15.5.19",
     "react": "19.1.0",
     "react-dom": "19.1.0",
-    "three": "^0.184.0"
+    "three": "^0.184.0",
+    "uuid": "^14.0.1"
   },
   "devDependencies": {
+    "@aws-sdk/client-iam": "^3.1083.0",
+    "@aws-sdk/client-iot": "^3.1083.0",
+    "@aws-sdk/client-lambda": "^3.1083.0",
+    "@aws-sdk/client-sqs": "^3.1083.0",
     "@eslint/eslintrc": "^3",
     "@tailwindcss/postcss": "^4",
     "@types/bcryptjs": "^2.4.6",
@@ -27,9 +38,9 @@
     "@types/react": "^19",
     "@types/react-dom": "^19",
     "@types/three": "^0.184.1",
+    "@types/uuid": "^10.0.0",
     "eslint": "^9",
     "eslint-config-next": "15.5.19",
-    "prisma": "^6.19.3",
     "tailwindcss": "^4",
     "typescript": "^5"
   }

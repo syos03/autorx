@@ -54,24 +54,33 @@ export default function SimulatorPage() {
         incrementKm: Number(incValue),
       };
 
-      addLog(`Đang gửi dữ liệu: Tốc độ ${payload.speed}km/h, Nhiệt độ ${payload.engineTemp}°C, Điện áp ${payload.batteryVoltage}V, Quãng đường +${payload.incrementKm}km`);
+      addLog(`[MQTT] Đang publish: Tốc độ ${payload.speed}km/h, Nhiệt độ ${payload.engineTemp}°C, Điện áp ${payload.batteryVoltage}V, +${payload.incrementKm}km → autorx/telemetry`);
 
-      const response = await fetch('/api/telemetry', {
+      // Publish telemetry to AWS IoT Core via MQTT (server-side)
+      const mqttResponse = await fetch('/api/telemetry/publish', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload),
       });
 
-      const data = await response.json();
-      if (data.success) {
+      const mqttData = await mqttResponse.json();
+      if (!mqttData.success) {
+        addLog(`[MQTT] Publish thất bại: ${mqttData.error}`);
+        setLoading(false);
+        return;
+      }
+      addLog(`[MQTT] Publish thành công → topic: ${mqttData.topic}`);
+
+      // Fetch updated vehicle state from DynamoDB after IoT message processed
+      const getResponse = await fetch('/api/telemetry');
+      const data = await getResponse.json();
+      if (data.vehicle) {
         setVehicle(data.vehicle);
-        addLog(`Gửi thành công! Trạng thái xe: ${data.vehicle.status}, Tổng ODO: ${data.vehicle.currentTotalKm.toFixed(1)} km`);
-      } else {
-        addLog(`Gửi thất bại: ${data.error}`);
+        addLog(`Trạng thái xe: ${data.vehicle.status}, Tổng ODO: ${data.vehicle.currentTotalKm.toFixed(1)} km`);
       }
     } catch (error: unknown) {
       const message = error instanceof Error ? error.message : String(error);
-      addLog(`Lỗi kết nối API: ${message}`);
+      addLog(`[MQTT] Lỗi: ${message}`);
     } finally {
       setLoading(false);
     }
@@ -246,7 +255,7 @@ export default function SimulatorPage() {
               disabled={loading}
               className="w-full py-4 bg-[#e5a900] hover:bg-[#c99300] disabled:bg-slate-900 disabled:text-slate-600 text-black rounded-xl font-black uppercase tracking-wider text-xs shadow-md transition-all duration-300 hover:scale-[1.01] cursor-pointer"
             >
-              {loading ? 'Đang truyền dữ liệu cảm biến...' : 'GỬI DỮ LIỆU CẢM BIẾN (TELEMETRY)'}
+              {loading ? 'Đang publish MQTT lên IoT Core...' : 'PUBLISH TELEMETRY → AWS IoT Core (MQTT)'}
             </button>
 
           </div>

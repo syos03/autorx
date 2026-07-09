@@ -1,6 +1,9 @@
 import { NextResponse } from 'next/server';
-import { prisma } from '@/lib/prisma';
+import { dynamo, TABLES } from '@/lib/dynamodb';
+import { GetCommand, QueryCommand } from '@aws-sdk/lib-dynamodb';
 import { getAssistantAnswer } from '@/lib/gemini';
+
+const DEFAULT_VEHICLE_ID = 'default-vehicle-001';
 
 export async function POST(request: Request) {
   try {
@@ -11,52 +14,59 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: 'Thiếu câu hỏi' }, { status: 400 });
     }
 
-    const vehicle = await prisma.vehicle.findFirst();
+    const vehicleRes = await dynamo.send(new GetCommand({
+      TableName: TABLES.VEHICLE,
+      Key: { id: DEFAULT_VEHICLE_ID },
+    }));
+    const vehicle = vehicleRes.Item;
     if (!vehicle) {
       return NextResponse.json({ error: 'Chưa có thông tin xe trong hệ thống' }, { status: 404 });
     }
 
-    const latestTelemetry = await prisma.telemetry.findFirst({
-      where: { vehicleId: vehicle.id },
-      orderBy: { timestamp: 'desc' },
-    });
+    const telRes = await dynamo.send(new QueryCommand({
+      TableName: TABLES.TELEMETRY,
+      KeyConditionExpression: 'vehicleId = :vid',
+      ExpressionAttributeValues: { ':vid': vehicle.id },
+      ScanIndexForward: false,
+      Limit: 1,
+    }));
+    const latestTelemetry = telRes.Items?.[0] || null;
 
-    const maintenances = await prisma.maintenance.findMany({
-      where: { vehicleId: vehicle.id },
-    });
+    const mainRes = await dynamo.send(new QueryCommand({
+      TableName: TABLES.MAINTENANCE,
+      KeyConditionExpression: 'vehicleId = :vid',
+      ExpressionAttributeValues: { ':vid': vehicle.id },
+    }));
+    const maintenances = mainRes.Items || [];
 
-    // Format contexts to provide rich parameters to Gemini
     const telemetryContext = latestTelemetry
       ? `Nhiệt độ máy hiện tại: ${latestTelemetry.engineTemp}°C, Điện áp bình: ${latestTelemetry.batteryVoltage}V, Tốc độ hiện tại: ${latestTelemetry.speed} km/h.`
       : 'Chưa nhận được dữ liệu cảm biến nào.';
 
     const maintenanceContext = maintenances
-      .map(m => `- ${m.itemType}: Chu kỳ ${m.intervalKm} km, bảo dưỡng lần cuối ở mốc ODO ${m.lastServiceKm} km, trạng thái hiện tại: ${m.status}`)
+      .map((m: Record<string, unknown>) => `- ${m.itemType}: Chu kỳ ${m.intervalKm} km, bảo dưỡng lần cuối ở mốc ODO ${m.lastServiceKm} km, trạng thái hiện tại: ${m.status}`)
       .join('\n');
 
-    const context = 
+    const context =
       `Dòng xe: ${vehicle.modelName} (Biển số: ${vehicle.licensePlate})\n` +
-      `ODO hiện tại: ${vehicle.currentTotalKm.toFixed(1)} km\n` +
+      `ODO hiện tại: ${Number(vehicle.currentTotalKm).toFixed(1)} km\n` +
       `Trạng thái hệ thống: ${vehicle.status}\n` +
       `Thông số cảm biến: ${telemetryContext}\n` +
       `Lịch sử bảo dưỡng:\n${maintenanceContext}`;
 
-    // Format history messages for Groq API
     const historyArray = history || [];
     const formattedMessages = historyArray
-      .filter((h: any) => h.role && h.text)
-      .map((h: any) => ({
+      .filter((h: { role?: string; text?: string }) => h.role && h.text)
+      .map((h: { role: string; text: string }) => ({
         role: h.role === 'user' ? 'user' : 'assistant',
-        content: h.text
+        content: h.text,
       }));
 
-    // Fall back to a single question if history is empty
-    const apiMessages = formattedMessages.length > 0 
-      ? formattedMessages 
+    const apiMessages = formattedMessages.length > 0
+      ? formattedMessages
       : [{ role: 'user', content: question }];
 
     const answer = await getAssistantAnswer(apiMessages, context);
-
     return NextResponse.json({ answer });
   } catch (error: unknown) {
     console.error('Error in AI assistant API:', error);

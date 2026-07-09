@@ -390,7 +390,7 @@ export default function AdminPage() {
                 {vehicles.length === 0 ? (
                   <tr>
                     <td colSpan={7} className="text-center py-12 text-slate-600 text-xs">
-                      Chưa có xe nào trong hệ thống. Nhấn "Thêm Xe" để bắt đầu.
+                      Chưa có xe nào trong hệ thống. Nhấn &quot;Thêm Xe&quot; để bắt đầu.
                     </td>
                   </tr>
                 ) : (

@@ -1,0 +1,10 @@
+# AWS IoT X.509 Certificates - NEVER commit these to version control
+*.pem
+*.key
+*.crt
+*.p12
+*.pfx
+
+# Keep this directory but ignore all certificate files
+!.gitignore
+!README.md
