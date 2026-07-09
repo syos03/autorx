@@ -3,6 +3,7 @@ import { Outfit, Inter } from 'next/font/google';
 import './globals.css';
 import HeaderNav from '@/components/HeaderNav';
 import FloatingContact from '@/components/FloatingContact';
+import ConfigureAmplifyClientSide from '@/components/ConfigureAmplify';
 
 const outfit = Outfit({
   subsets: ['latin'],
@@ -28,9 +29,10 @@ export default function RootLayout({
 }>) {
   return (
     <html lang="vi" className={`${outfit.variable} ${inter.variable}`}>
-      <body className="antialiased min-h-screen bg-[#07080a] text-slate-100 flex flex-col font-sans">
+      <body className={`${outfit.variable} font-sans bg-[#05070a] text-slate-200 antialiased selection:bg-[#e5a900]/30 selection:text-[#e5a900]`}>
+        <ConfigureAmplifyClientSide />
+        <div className="flex flex-col min-h-screen relative overflow-hidden">
         
-
         {/* Premium Dashboard Header */}
         <header className="sticky top-0 z-50 w-full px-4 py-3 md:px-8 bg-[#090b0e]/90 border-b border-slate-900 backdrop-blur-md transition-all duration-300">
           <HeaderNav />
@@ -66,6 +68,7 @@ export default function RootLayout({
         </footer>
 
         <FloatingContact />
+        </div>
       </body>
     </html>
   );

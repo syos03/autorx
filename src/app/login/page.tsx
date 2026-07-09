@@ -3,6 +3,7 @@
 import React, { useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
+import { signIn } from 'aws-amplify/auth';
 
 export default function LoginPage() {
   const router = useRouter();
@@ -16,33 +17,20 @@ export default function LoginPage() {
     setLoading(true);
 
     try {
-      const res = await fetch('/api/auth/login', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(form),
+      // Login via AWS Cognito
+      const { isSignedIn, nextStep } = await signIn({
+        username: form.email,
+        password: form.password,
       });
 
-      const contentType = res.headers.get('content-type');
-      if (!contentType || !contentType.includes('application/json')) {
-        setError('Lỗi hệ thống. Vui lòng thử lại.');
-        return;
-      }
-
-      const data = await res.json();
-
-      if (data.error) {
-        setError(data.error);
-      } else {
-        // Redirect based on role
-        if (data.user.role === 'ADMIN') {
-          router.push('/admin');
-        } else {
-          router.push('/dashboard');
-        }
+      if (isSignedIn) {
+        router.push('/dashboard');
         router.refresh();
+      } else {
+        setError(`Vui lòng hoàn thành bước: ${nextStep.signInStep}`);
       }
-    } catch {
-      setError('Lỗi kết nối mạng. Vui lòng thử lại.');
+    } catch (err: any) {
+      setError(err.message || 'Lỗi kết nối mạng. Vui lòng thử lại.');
     } finally {
       setLoading(false);
     }

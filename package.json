@@ -9,8 +9,10 @@
     "lint": "eslint"
   },
   "dependencies": {
+    "@aws-amplify/ui-react": "^6.15.4",
     "@google/genai": "^2.8.0",
     "@prisma/client": "^6.19.3",
+    "aws-amplify": "^6.18.0",
     "bcryptjs": "^3.0.3",
     "jose": "^6.2.3",
     "lucide-react": "^1.17.0",

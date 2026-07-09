@@ -26,6 +26,44 @@ async function getOrCreateDefaultVehicle() {
 
 export async function GET() {
   try {
+    // If AWS API Gateway URL is configured, fetch from there
+    if (process.env.NEXT_PUBLIC_API_URL) {
+      try {
+        const awsRes = await fetch(`${process.env.NEXT_PUBLIC_API_URL}/vehicles`);
+        if (awsRes.ok) {
+          const awsData = await awsRes.json();
+          // Map AWS DynamoDB data back to the dashboard format if needed
+          if (awsData.data && awsData.data.length > 0) {
+            const vehicleObj = awsData.data[0];
+            // Since AWS data might be raw, provide a mapped response
+            return NextResponse.json({
+              vehicle: {
+                id: vehicleObj.vehicleId,
+                modelName: "Smart Vehicle (AWS)",
+                licensePlate: vehicleObj.vehicleId,
+                currentTotalKm: 15000,
+                status: vehicleObj.status || 'NORMAL',
+              },
+              telemetries: [
+                {
+                  id: "aws-1",
+                  vehicleId: vehicleObj.vehicleId,
+                  timestamp: new Date(vehicleObj.timestamp).toISOString(),
+                  speed: vehicleObj.speed || 0,
+                  engineTemp: 90, // mock or get from payload if available
+                  batteryVoltage: vehicleObj.batteryLevel ? vehicleObj.batteryLevel / 10 + 4 : 12, // approx
+                  isAbnormal: false
+                }
+              ]
+            });
+          }
+        }
+      } catch (err) {
+        console.warn("Lỗi khi lấy dữ liệu từ AWS, fallback về dữ liệu cục bộ", err);
+      }
+    }
+
+    // Fallback to Prisma Local Data
     const vehicle = await getOrCreateDefaultVehicle();
 
     // Fetch the 20 most recent telemetry records, sorted chronologically (ascending) for chart drawing
